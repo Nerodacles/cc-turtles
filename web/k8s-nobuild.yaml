@@ -151,6 +151,15 @@ spec:
   routes:
     - kind: Rule
       match: Host(`turtles.infra.com.do`)
+      # security-headers: shared X-Content-Type-Options/X-Frame-Options/
+      # Referrer-Policy/Permissions-Policy Middleware, traefik ns
+      # (allowCrossNamespace, defined in acd/Traefik). This app has no
+      # nginx layer of its own, so this is its only source of these
+      # headers. CSP/HSTS deliberately excluded from the shared
+      # middleware - see acd/Traefik/CLAUDE.md.
+      middlewares:
+        - name: security-headers
+          namespace: traefik
       services:
         - name: cc-turtles-dashboard
           port: 80
