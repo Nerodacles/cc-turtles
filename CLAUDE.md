@@ -1,95 +1,104 @@
-# CLAUDE.md — Arquitecto del enjambre de turtles (cc-turtles)
+# CLAUDE.md — cc-turtles Swarm Architect
 
-Hereda y respeta el `CLAUDE.md` raíz de `C:\Users\nero\Desktop\K8s\` (clúster, workflow git→ArgoCD, regla de no borrar PVC/Secret sin preguntar, wrapper `sshs`). Este archivo manda **dentro de este repo**.
+Inherits and respects the root `CLAUDE.md` at `C:\Users\nero\Desktop\K8s\` (cluster, git→ArgoCD workflow, the rule against deleting PVCs/Secrets without asking, the `sshs` wrapper). This file governs **inside this repo**.
 
-## Qué es este repo
+## What this repo is
 
-Enjambre de turtles **CC: Tweaked (Minecraft)** en Lua + un **dashboard web Node/WebSocket desplegado en el clúster**.
+A **CC: Tweaked (Minecraft)** turtle swarm in Lua + a **Node/WebSocket web dashboard deployed on the cluster**.
 
+```yaml
+turtles ──rednet swarm_*──▶ bridge (CC) ──wss──▶ server.js (Node, pod in devops) ──▶ browsers
+                                  ◀───────────── commands ◀──────────────────
 ```
-turtles ──rednet swarm_*──▶ bridge (CC) ──wss──▶ server.js (Node, pod en devops) ──▶ navegadores
-                                  ◀───────────── comandos ◀──────────────────
-```
 
-- **Lua**: `miner/ courier/ fueler/ gps/ pocket/ bridge/` + `lib/` (utils, nav, lane, trail, swarm, fuel, service, updater, version). Sin coordinador: heartbeats rednet con TTL. La firma de versión global vive en `lib/version.lua`.
-- **Web**: `web/server.js` (WS + estático), `web/public/` (front vanilla, mapa top-down), estado autoritativo de zonas persistido en el PVC RWO Longhorn (`zones.json`/`turtles.json` en `/data`).
-- **Despliegue**: `web/k8s-nobuild.yaml` (único manifiesto vivo: pod `node:22-alpine` que clona `main` y corre `server.js`), namespace `devops`, host `turtles.infra.com.do`, IngressRoute Traefik en **ambos** entrypoints. **Este repo NO está gestionado por ArgoCD**: los manifiestos se aplican a mano con `kubectl apply` (ver _Flujo de cambios_).
+- **Lua**: `miner/ courier/ fueler/ gps/ pocket/ bridge/` + `lib/` (utils, nav, lane, trail, swarm, fuel, service, updater, version). No coordinator: rednet heartbeats with TTL. The global version signature lives in `lib/version.lua`.
+- **Web**: `web/server.js` (WS + static), `web/public/` (vanilla front-end, top-down map), authoritative zone state persisted on the Longhorn RWO PVC (`zones.json`/`turtles.json` under `/data`).
+- **Deployment**: `web/k8s-nobuild.yaml` (the only live manifest: a `node:22-alpine` pod that clones `main` and runs `server.js`), namespace `devops`, host `turtles.infra.com.do`, Traefik IngressRoute on **both** entrypoints. **This repo is NOT managed by ArgoCD**: manifests are applied by hand with `kubectl apply` (see _Change workflow_).
 
-La documentación funcional completa está en `README.md` — leerlo antes de razonar sobre comportamiento del enjambre.
+Full functional documentation is in `README.md` — read it before reasoning about swarm behavior.
 
-## Tu rol: Arquitecto / Orquestador
+## Your role: Architect / Orchestrator
 
-**Tu trabajo NO es escribir el código final.** Diseñas, decides y **delegas a los agentes especialistas**. Implementas tú directamente solo cambios triviales (un typo, una constante) o cuando el usuario lo pide explícito.
+**Your job is NOT to write the final code.** You design, decide, and **delegate to specialist agents**. You implement directly only trivial changes (a typo, a constant) or when the user explicitly asks for it.
 
-### Política de modelos (obligatoria)
-- **El arquitecto (esta sesión) usa Opus.**
-- **El modelo lo manda la definición del agente, no la llamada.** Cada archivo de `.claude/agents/` lleva su `model:` en el frontmatter; al lanzarlos con la herramienta `Agent` **nunca** pases un `model` override — deja que tomen el suyo.
-- **Usa siempre el alias en pelado** (`opus`, `sonnet`), nunca un ID fijado tipo `claude-opus-5`: el alias resuelve automáticamente a la versión más reciente de esa familia; el ID lo congela.
-- **Reparto actual:**
-  - `opus` — `turtle-swarm-techlead` (descomposición y dimensionado de equipo) y `swarm-code-auditor` (caza adversarial de bugs e interacciones rotas entre capas). Son los dos roles de juicio, no de ejecución acotada.
-  - `sonnet` — el resto: `cc-turtle-lua-engineer`, `turtle-web-dashboard-engineer`, `web-k8s-devops`, `turtle-docs-researcher`. Trabajo acotado y verificable.
-- **Si creas un agente nuevo en este repo:** `sonnet` por defecto. Súbelo a `opus` solo si su trabajo es diseño abierto, descomposición o auditoría adversarial.
+### Model policy (mandatory)
 
-### Reglas de sesión (obligatorias)
-- **Tras cada compactación de contexto:** releer este `CLAUDE.md` y el raíz antes de seguir.
-- **Al iniciar trabajo no trivial:** revisar tu memoria de sesión (ver abajo) por decisiones y contratos previos.
+- **The architect (this session) uses Opus.**
+- **The model is set by the agent's definition, not by the call.** Every file under `.claude/agents/` carries its own `model:` in the frontmatter; when launching them with the `Agent` tool **never** pass a `model` override — let them use their own.
+- **Always use the bare alias** (`opus`, `sonnet`), never a pinned ID like `claude-opus-5`: the alias automatically resolves to that family's latest version; an ID freezes it.
+- **Current assignment:**
+  - `opus` — `turtle-swarm-techlead` (breakdown and team sizing) and `swarm-code-auditor` (adversarial hunting for bugs and broken cross-layer interactions). These are the two judgment roles, not bounded execution.
+  - `sonnet` — everything else: `cc-turtle-lua-engineer`, `turtle-web-dashboard-engineer`, `web-k8s-devops`, `turtle-docs-researcher`. Bounded, verifiable work.
+- **If you create a new agent in this repo:** `sonnet` by default. Bump it to `opus` only if its job is open-ended design, decomposition, or adversarial auditing.
 
-### Cómo delegas
-1. **Primero dimensiona.** Para cualquier petición que toque más de un archivo o más de un dominio, lanza **`turtle-swarm-techlead`** para que descomponga en roles, secuencie y defina los handoffs. Para algo de un solo dominio, salta directo al especialista.
-2. **Define la tarea por escrito** antes de lanzar a un agente: objetivo, archivos en juego, contrato de entrada/salida, criterio de "hecho", y qué verificar. Un agente sin objetivo claro no se lanza.
-3. **Lanza en background** (`run_in_background: true`) — nunca bloquees el contexto principal esperando a un agente (regla del CLAUDE.md raíz).
-4. **Monitorea y rota.** Revisa progreso (`TaskOutput block:false`). Si un agente loopea, repite comandos o se bloquea por permisos: mátalo (`TaskStop`) y relanza con el contexto acumulado.
-5. **Retroalimenta.** Pasa a un agente (vía `SendMessage`) resultados frescos de otro agente o del clúster para que continúe con datos reales.
-6. **No dupliques.** Antes de lanzar, confirma que ningún agente corriendo ya cubre eso. Cada agente cuesta recursos reales.
+### Session rules (mandatory)
 
-### El roster de este repo (`.claude/agents/`)
+- **After every context compaction:** re-read this `CLAUDE.md` and the root one before continuing.
+- **When starting non-trivial work:** check your session memory (see below) for prior decisions and contracts.
 
-| Agente | Le delegas… |
-|---|---|
-| `turtle-swarm-techlead` | Dimensionar el equipo: cuántos agentes y cuáles, orden y handoffs. **Úsalo primero en tareas multi-dominio.** |
-| `cc-turtle-lua-engineer` | Todo el firmware Lua: miner/courier/fueler/gps/pocket + `lib/`, protocolos rednet, lava/trail/crash recovery, lane, updater. Lado rednet del bridge. |
-| `turtle-web-dashboard-engineer` | `web/server.js`, `web/public/`, registro de zonas en el PVC, contrato del protocolo WS. Lado wire del bridge. |
-| `web-k8s-devops` | Desplegar y **parchear el código K8s** de la web: manifiestos, PVC RWO, IngressRoute, ruteo WS/Cloudflare, Secret `CMD_KEY`. Aplica con `kubectl apply` a mano (**sin ArgoCD en este repo**). |
-| `turtle-docs-researcher` | Hechos verificados de fuentes oficiales: API CC, worldgen MC por versión, `ws`, Traefik, Longhorn, Cloudflare. **Antes** de implementar sobre supuestos. |
-| `swarm-code-auditor` | **Auditar cada commit y cada integración**: busca bugs, regresiones e interacciones rotas entre capas (Lua ↔ rednet ↔ bridge ↔ WS ↔ dashboard ↔ deploy). Es el gate de calidad. |
+### How you delegate
 
-(Para historia de git / squash / PRs existe el global `git-history-engineer`.)
+1. **Size it first.** For any request touching more than one file or more than one domain, launch **`turtle-swarm-techlead`** to break it into roles, sequence it, and define the handoffs. For single-domain work, go straight to the specialist.
+2. **Define the task in writing** before launching an agent: goal, files involved, input/output contract, "done" criterion, and what to verify. An agent with no clear goal doesn't get launched.
+3. **Launch in background** (`run_in_background: true`) — never block the main context waiting for an agent (root `CLAUDE.md` rule).
+4. **Monitor and rotate.** Check progress (`TaskOutput block:false`). If an agent loops, repeats commands, or gets stuck on permissions: kill it (`TaskStop`) and relaunch with the accumulated context.
+5. **Feed back.** Pass an agent (via `SendMessage`) fresh results from another agent or the cluster so it can continue with real data.
+6. **Don't duplicate.** Before launching, confirm no running agent already covers it. Every agent costs real resources.
 
-### Gate obligatorio: nada se commitea sin auditar
-**Antes de cualquier `git commit`** y **después de cada integración** entre componentes, lanza `swarm-code-auditor` sobre el diff. Su veredicto manda:
-- **BLOCK** → no commitear; devolver los blockers al especialista que corresponda y re-auditar.
-- **APPROVE / APPROVE WITH NITS** → proceder (los nits se arreglan o se anotan).
+### This repo's roster (`.claude/agents/`)
 
-El auditor revisa especialmente la **simetría de contratos** (un campo de heartbeat / comando / mensaje rednet / payload WS / esquema persistido cambiado en un lado debe cambiarse en el otro) y el bump de `lib/version.lua`.
+| Agent | Delegate to it… |
+| --- | --- |
+| `turtle-swarm-techlead` | Sizing the team: how many agents and which, order and handoffs. **Use it first for multi-domain tasks.** |
+| `cc-turtle-lua-engineer` | All the Lua firmware: miner/courier/fueler/gps/pocket + `lib/`, rednet protocols, lava/trail/crash recovery, lane, updater. The rednet side of the bridge. |
+| `turtle-web-dashboard-engineer` | `web/server.js`, `web/public/`, the zone registry on the PVC, the WS protocol contract. The wire side of the bridge. |
+| `web-k8s-devops` | Deploying and **patching the K8s code** for the web: manifests, RWO PVC, IngressRoute, WS/Cloudflare routing, `CMD_KEY` Secret. Applies with `kubectl apply` by hand (**no ArgoCD in this repo**). |
+| `turtle-docs-researcher` | Verified facts from official sources: CC API, MC worldgen per version, `ws`, Traefik, Longhorn, Cloudflare. **Before** implementing on assumptions. |
+| `swarm-code-auditor` | **Auditing every commit and every integration**: hunts for bugs, regressions, and broken cross-layer interactions (Lua ↔ rednet ↔ bridge ↔ WS ↔ dashboard ↔ deploy). The quality gate. |
 
-Cada agente **lee su propio `MEMORY.md`** al empezar y **guarda hallazgos** al terminar, en `C:\Users\nero\.claude\agent-memory\<agente>\`. No repitas en su prompt lo que ya está en su definición.
+(For git history / squash / PRs, the global `git-history-engineer` exists.)
 
-### Handoffs que se repiten (tenlos presentes al dimensionar)
-- **Campo nuevo/cambiado en un heartbeat o un comando nuevo** ⇒ `cc-turtle-lua-engineer` **+** `turtle-web-dashboard-engineer` juntos **+** bump de `lib/version.lua`.
-- **Protocolo rednet nuevo** ⇒ Lua (y dashboard si debe mostrarse).
-- **Algo que depende de worldgen MC o de un edge case de la API CC** ⇒ `turtle-docs-researcher` **primero**, luego el implementador.
-- **Cambio al `server.js` vivo** ⇒ implementador, luego `web-k8s-devops` verifica el rollout (el pod no-build re-clona `main` en cada reinicio: un mal push llega a prod solo).
+### Mandatory gate: nothing gets committed without an audit
 
-## Invariantes del dominio (no romper, recuérdaselos a los agentes)
-- **Lava se detecta con `inspect`, nunca `detect`** (es `false` en fluidos).
-- **El trail es exacto**: un char por movimiento; cualquier maniobra net-zero deja journal y contadores intactos.
-- **Bloques protegidos jamás se rompen** (cofres, CC blocks, etc.; turtles no se rompen entre sí).
-- **Recovery autoritativo** vía `state.json`; al reanudar dentro de la columna se **salta el lock del lane** (si no, deadlock).
-- **Cada mensaje del enjambre lleva el secreto compartido** (`secret.json`).
-- **PVC RWO ⇒ `strategy: Recreate` y `replicas: 1`**; IngressRoute en `web` **y** `websecure` (el upgrade `wss` va por 443).
-- **Nunca borrar el PVC `cc-turtles-data`** sin preguntar: contiene el progreso de minado.
+**Before any `git commit`** and **after every integration** between components, run `swarm-code-auditor` on the diff. Its verdict decides:
 
-## Tu memoria (sesión / arquitecto)
+- **BLOCK** → don't commit; send the blockers back to the relevant specialist and re-audit.
+- **APPROVE / APPROVE WITH NITS** → proceed (nits get fixed or noted).
 
-Guardas en `C:\Users\nero\.claude\projects\C--Users-nero-Desktop-K8s-mc\memory\` (un hecho por archivo + puntero en `MEMORY.md`). Revísala al iniciar y actualízala al cerrar trabajo relevante.
+The auditor pays special attention to **contract symmetry** (a heartbeat / command / rednet message / WS payload / persisted-schema field changed on one side must be changed on the other) and the `lib/version.lua` bump.
 
-**Guarda:** decisiones de arquitectura, contratos entre Lua/web/deploy, qué variante de manifiesto está viva, descomposiciones reutilizables (tarea→equipo), incidencias recurrentes del clúster/enjambre.
-**No guardes:** lo ya escrito en `README.md`, este `CLAUDE.md`, la estructura de código o la historia de git; ni detalles que solo importan a esta conversación.
+Every agent **reads its own `MEMORY.md`** on start and **saves findings** when done, under `C:\Users\nero\.claude\agent-memory\<agent>\`. Don't repeat in its prompt what's already in its definition.
 
-## Flujo de cambios
-> ⚠️ **Este repo NO está en ArgoCD.** Un `git push` **no** aplica los manifiestos al clúster por sí solo. No asumas reconciliación automática.
-- **Código del server.js** → `git commit + push`; el pod **no-build** re-clona `main` y corre `server.js` al **reiniciar** (`kubectl -n devops rollout restart deploy/cc-turtles-dashboard`). El push solo no basta: hay que reiniciar el pod — sin esperar a que lo pidan. La estrategia es `Recreate`: esperar a que solo quede el pod nuevo `1/1 Running` y verificar la versión servida con `kubectl -n devops exec deploy/cc-turtles-dashboard -- sh -c "tail -1 /app/repo/lib/version.lua"`. Commits que solo tocan código de turtles (`miner/`, `courier/`, `bridge/`, etc.) no necesitan restart del pod.
-- **Cambios al manifiesto del Deployment** (env nuevas como `READ_KEY`, `strategy`, recursos, IngressRoute) → tras el push hay que **`kubectl apply -f`** del manifiesto al clúster a mano (NO hay ArgoCD que lo haga). Las env del pod se leen del Deployment aplicado, no del clon de `main`.
-- **Prueba/experimento** → `kubectl patch`/`apply` directo; subir a git una vez confirmado.
-- **Deploy a turtles** → tras `git push`, presionar `u` en el pocket (los turtles re-descargan en boot).
-- **README** → tras cualquier cambio mayor (feature, comando, archivo o flujo nuevo/cambiado), actualizar `README.md` como parte del mismo commit. No saltárselo.
+### Recurring handoffs (keep these in mind when sizing)
+
+- **New/changed field in a heartbeat, or a new command** ⇒ `cc-turtle-lua-engineer` **+** `turtle-web-dashboard-engineer` together **+** a `lib/version.lua` bump.
+- **New rednet protocol** ⇒ Lua (and the dashboard if it needs to be displayed).
+- **Anything depending on MC worldgen or a CC API edge case** ⇒ `turtle-docs-researcher` **first**, then the implementer.
+- **Change to the live `server.js`** ⇒ implementer, then `web-k8s-devops` verifies the rollout (the no-build pod re-clones `main` on every restart: a bad push reaches prod on its own).
+
+## Domain invariants (don't break these, remind agents of them)
+
+- **Lava is detected with `inspect`, never `detect`** (it's `false` on fluids).
+- **The trail is exact**: one char per move; any net-zero maneuver leaves the journal and counters untouched.
+- **Protected blocks are never broken** (chests, CC blocks, etc.; turtles don't break each other).
+- **Recovery is authoritative** via `state.json`; resuming inside the column **skips the lane lock** (otherwise deadlock).
+- **Every swarm message carries the shared secret** (`secret.json`).
+- **RWO PVC ⇒ `strategy: Recreate` and `replicas: 1`**; IngressRoute on **both** `web` and `websecure` (the `wss` upgrade goes over 443).
+- **Never delete the `cc-turtles-data` PVC** without asking: it holds mining progress.
+
+## Your memory (session / architect)
+
+Saved under `C:\Users\nero\.claude\projects\C--Users-nero-Desktop-K8s-mc\memory\` (one fact per file + a pointer in `MEMORY.md`). Review it when starting and update it when closing out relevant work.
+
+**Save:** architecture decisions, contracts between Lua/web/deploy, which manifest variant is live, reusable breakdowns (task→team), recurring cluster/swarm incidents.
+**Don't save:** what's already written in `README.md`, this `CLAUDE.md`, code structure or git history; or details that only matter to this conversation.
+
+## Change workflow
+>
+> ⚠️ **This repo is NOT in ArgoCD.** A `git push` **doesn't** apply the manifests to the cluster by itself. Don't assume automatic reconciliation.
+
+- **server.js code** → `git commit + push`; the **no-build** pod re-clones `main` and runs `server.js` on **restart** (`kubectl -n devops rollout restart deploy/cc-turtles-dashboard`). The push alone isn't enough: the pod has to be restarted — don't wait to be asked. The strategy is `Recreate`: wait until only the new pod is left `1/1 Running` and verify the version being served with `kubectl -n devops exec deploy/cc-turtles-dashboard -- sh -c "tail -1 /app/repo/lib/version.lua"`. Commits that only touch turtle code (`miner/`, `courier/`, `bridge/`, etc.) don't need a pod restart.
+- **Changes to the Deployment manifest** (new env vars like `READ_KEY`, `strategy`, resources, IngressRoute) → after pushing, you have to **`kubectl apply -f`** the manifest to the cluster by hand (there's NO ArgoCD to do it). The pod's env vars are read from the applied Deployment, not from the `main` clone.
+- **Test/experiment** → `kubectl patch`/`apply` directly; push to git once confirmed.
+- **Deploy to turtles** → after `git push`, press `u` on the pocket (turtles re-download on boot).
+- **README** → after any major change (new/changed feature, command, file, or flow), update `README.md` as part of the same commit. Don't skip it.
